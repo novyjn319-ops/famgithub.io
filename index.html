@@ -1,0 +1,1569 @@
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<title>Древо семьи</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #fff; color: #1a1a1a;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  #leaves { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .leaf {
+    position: absolute; top: -20px; width: 7px; height: 7px;
+    background: #a8c48a; opacity: .15;
+    border-radius: 0 100% 0 100%;
+    animation: fall linear infinite;
+  }
+  @keyframes fall {
+    0%   { transform: translateY(-20px) rotate(0deg); }
+    100% { transform: translateY(105vh) rotate(360deg); }
+  }
+
+  header {
+    text-align: center; padding: 16px 20px 12px;
+    border-bottom: 1px solid #e3e0d8; background: #fbfaf7;
+    flex-shrink: 0; position: relative; z-index: 2;
+  }
+  header h1 { margin: 0; font-size: 22px; font-weight: 800; color: #3b2f1e; }
+
+  .toolbar {
+    display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 20px; background: #fbfaf7;
+    border-bottom: 1px solid #e3e0d8; flex-shrink: 0;
+    position: relative; z-index: 2; align-items: center;
+  }
+  .toolbar button {
+    background: #f1efe8; color: #3b2f1e; border: 1px solid #d8d3c6;
+    padding: 7px 14px; border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-weight: 600;
+  }
+  .toolbar button:hover { background: #e6e1d4; border-color: #6b8e4e; }
+  .toolbar button.danger:hover { background: #f8e0dc; border-color: #c0503a; color: #8a2a1a; }
+
+  .zoom-group { display: flex; }
+  .zoom-group button { border-radius: 0; min-width: 38px; font-size: 16px; padding: 5px 10px; }
+  .zoom-group button:first-child { border-radius: 8px 0 0 8px; }
+  .zoom-group button:last-child  { border-radius: 0 8px 8px 0; }
+  .zoom-group button:not(:last-child) { border-right: none; }
+  #zoomLabel {
+    min-width: 54px; text-align: center; font-size: 12px; color: #6b7a52;
+    display: flex; align-items: center; justify-content: center;
+    background: #fbfaf7; border: 1px solid #d8d3c6; border-left: none; border-right: none;
+    padding: 0 8px; font-weight: 700;
+  }
+
+  #wrap {
+    flex: 1; overflow: auto; padding: 30px 20px 60px;
+    background: radial-gradient(circle at 50% 0%, #f6faf1 0%, #fff 55%);
+    position: relative; z-index: 1;
+  }
+  #stage { display: inline-block; transform-origin: top left; transition: transform .15s ease; position: relative; }
+  svg { display: block; overflow: visible; }
+
+  .node-rect { fill: #eaf3e2; stroke: #6b8e4e; stroke-width: 2; rx: 14; }
+  .node-rect.root { fill: #dcebd0; stroke: #4f7038; }
+  .node-rect.open { stroke: #4f7038; stroke-width: 2.5; }
+  .node-title { fill: #1f2a14; font-size: 12.5px; font-weight: 700; cursor: text; }
+  .node-meta  { fill: #5c6b4a; font-size: 10px; }
+  .chev { fill: #4f7038; }
+  .link { fill: none; stroke: #8a5a2b; stroke-width: 2.5; stroke-linecap: round; }
+  .person-rect { fill: #fbf7ee; stroke: #c9b998; stroke-width: 1.2; rx: 8; }
+  .person-name { fill: #2b2418; font-size: 10.5px; font-weight: 600; cursor: text; }
+  g.clickable { cursor: pointer; }
+  g.clickable:hover .node-rect { fill: #dcebd0; }
+
+  g.clickable.dragging { cursor: grabbing; }
+  g.clickable.dragging .node-rect {
+    stroke-dasharray: 6 4;
+    filter: drop-shadow(0 6px 10px rgba(79,112,56,.35));
+  }
+  body.tree-panning { cursor: grabbing; }
+  body.tree-panning #wrap { cursor: grabbing; }
+
+  .menu-btn-inner {
+    opacity: 0;
+    transform: scale(0.6);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2,.8,.3,1);
+    pointer-events: none;
+  }
+  g.clickable:hover .menu-btn-inner,
+  .menu-btn-inner.active {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+  .menu-btn-inner circle.menu-bg {
+    fill: #fff;
+    stroke: #c9b998;
+    stroke-width: 1.2;
+    transition: fill .15s ease, stroke .15s ease;
+  }
+  .menu-btn-inner:hover circle.menu-bg { fill: #eaf3e2; stroke: #6b8e4e; }
+  .menu-btn-inner.active circle.menu-bg { fill: #dcebd0; stroke: #4f7038; }
+
+  .menu-btn-inner .gear {
+    stroke: #7a6f5c;
+    fill: none;
+    pointer-events: none;
+    transition: stroke .15s ease, transform .3s ease;
+  }
+  .menu-btn-inner:hover .gear { stroke: #4f7038; }
+  .menu-btn-inner.active .gear { stroke: #4f7038; transform: rotate(60deg); }
+
+  .node-actions {
+    opacity: 0;
+    transition: opacity .16s ease, transform .16s cubic-bezier(.2,.8,.3,1);
+    pointer-events: none;
+  }
+  .node-actions.open { opacity: 1; pointer-events: auto; }
+  .act-btn { cursor: pointer; }
+  .act-btn circle { fill: #fff; stroke: #c9b998; stroke-width: 1.2; }
+  .act-btn .act-plus { stroke: #4f7038; stroke-width: 1.6; stroke-linecap: round; fill: none; pointer-events: none; }
+  .act-btn:hover circle { fill: #eaf3e2; stroke: #6b8e4e; }
+
+  .act-btn.del .act-trash {
+    stroke: #7a6f5c;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    pointer-events: none;
+    transition: stroke .15s ease;
+  }
+  .act-btn.del:hover circle { fill: #f0ece2; stroke: #a89b86; }
+  .act-btn.del:hover .act-trash { stroke: #5c5245; }
+
+  .person-actions-inner {
+    opacity: 0;
+    transform: scale(0.6);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2,.8,.3,1);
+    pointer-events: none;
+  }
+  g.person-group:hover .person-actions-inner {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+  .person-actions-inner .cross-btn {
+    fill: #fbf7ee;
+    stroke: #c9b998;
+    stroke-width: 1.2;
+    transition: fill .15s ease, stroke .15s ease;
+  }
+  .person-actions-inner:hover .cross-btn { fill: #f0ece2; stroke: #8a7a68; }
+  .person-actions-inner .act-cross {
+    stroke: #8a7a68;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    fill: none;
+    pointer-events: none;
+    transition: stroke .15s ease;
+  }
+  .person-actions-inner:hover .act-cross { stroke: #5c4f42; }
+
+  .node-inner, .person-inner {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity .2s ease, transform .2s cubic-bezier(.2,.8,.3,1);
+  }
+  .node-inner.anim-enter { opacity: 0; transform: translateY(-6px); }
+  .person-inner.anim-enter { opacity: 0; transform: translateY(-16px); }
+  .node-inner.anim-closing {
+    opacity: 0 !important;
+    transform: translateY(-4px) !important;
+    transition: opacity .16s ease, transform .16s ease !important;
+  }
+  .person-inner.anim-closing {
+    opacity: 0 !important;
+    transform: translateY(-10px) !important;
+    transition: opacity .16s ease, transform .16s ease !important;
+  }
+
+  .inline-edit {
+    position: absolute;
+    z-index: 1000;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 12px; font-weight: 600;
+    padding: 2px 4px;
+    border: 1.5px solid #6b8e4e;
+    border-radius: 5px;
+    background: #fff;
+    color: #1f2a14;
+    outline: none;
+    box-shadow: 0 2px 8px rgba(79,112,56,.25);
+    min-width: 80px;
+  }
+
+  #wrap::-webkit-scrollbar { width: 12px; height: 12px; }
+  #wrap::-webkit-scrollbar-track { background: #f6f4ee; }
+  #wrap::-webkit-scrollbar-thumb { background: #c9b998; border-radius: 6px; border: 2px solid #f6f4ee; }
+  #wrap::-webkit-scrollbar-thumb:hover { background: #8a5a2b; }
+</style>
+</head>
+<body class="">
+
+<div id="leaves"><div class="leaf" style="left: 95.7513vw; animation-duration: 21.6081s; animation-delay: -10.892s;"></div><div class="leaf" style="left: 53.1477vw; animation-duration: 12.045s; animation-delay: -16.3179s;"></div><div class="leaf" style="left: 81.6808vw; animation-duration: 22.4556s; animation-delay: -8.5835s;"></div><div class="leaf" style="left: 13.202vw; animation-duration: 27.8514s; animation-delay: -4.16399s;"></div><div class="leaf" style="left: 0.934201vw; animation-duration: 14.7142s; animation-delay: -11.9845s;"></div><div class="leaf" style="left: 87.451vw; animation-duration: 14.5951s; animation-delay: -12.584s;"></div><div class="leaf" style="left: 67.083vw; animation-duration: 23.1121s; animation-delay: -9.04486s;"></div><div class="leaf" style="left: 67.4371vw; animation-duration: 14.8469s; animation-delay: -15.6309s;"></div><div class="leaf" style="left: 61.2662vw; animation-duration: 27.774s; animation-delay: -13.3184s;"></div><div class="leaf" style="left: 71.2978vw; animation-duration: 18.0581s; animation-delay: -6.25206s;"></div><div class="leaf" style="left: 46.5253vw; animation-duration: 29.444s; animation-delay: -7.17623s;"></div><div class="leaf" style="left: 69.3265vw; animation-duration: 12.2801s; animation-delay: -7.22047s;"></div><div class="leaf" style="left: 69.9739vw; animation-duration: 19.1086s; animation-delay: -18.2117s;"></div><div class="leaf" style="left: 63.4882vw; animation-duration: 23.0133s; animation-delay: -14.8689s;"></div><div class="leaf" style="left: 39.7155vw; animation-duration: 27.1003s; animation-delay: -12.0013s;"></div><div class="leaf" style="left: 67.2591vw; animation-duration: 20.8965s; animation-delay: -11.8553s;"></div><div class="leaf" style="left: 65.3663vw; animation-duration: 14.1554s; animation-delay: -18.2206s;"></div><div class="leaf" style="left: 16.3327vw; animation-duration: 26.0552s; animation-delay: -6.44641s;"></div><div class="leaf" style="left: 35.3573vw; animation-duration: 29.9228s; animation-delay: -19.6056s;"></div><div class="leaf" style="left: 79.8616vw; animation-duration: 27.1446s; animation-delay: -19.8387s;"></div><div class="leaf" style="left: 43.8208vw; animation-duration: 13.8381s; animation-delay: -16.2841s;"></div><div class="leaf" style="left: 37.2287vw; animation-duration: 22.8039s; animation-delay: -17.5385s;"></div><div class="leaf" style="left: 20.8418vw; animation-duration: 24.8754s; animation-delay: -14.6694s;"></div><div class="leaf" style="left: 48.3681vw; animation-duration: 12.7111s; animation-delay: -4.95248s;"></div><div class="leaf" style="left: 37.5298vw; animation-duration: 21.9277s; animation-delay: -7.9426s;"></div><div class="leaf" style="left: 7.02777vw; animation-duration: 14.3077s; animation-delay: -16.3015s;"></div><div class="leaf" style="left: 6.98067vw; animation-duration: 25.4006s; animation-delay: -8.28812s;"></div><div class="leaf" style="left: 30.3411vw; animation-duration: 26.6594s; animation-delay: -7.83289s;"></div><div class="leaf" style="left: 9.07455vw; animation-duration: 16.2106s; animation-delay: -1.3936s;"></div><div class="leaf" style="left: 15.49vw; animation-duration: 20.4636s; animation-delay: -14.9609s;"></div><div class="leaf" style="left: 95.7822vw; animation-duration: 23.982s; animation-delay: -8.75311s;"></div><div class="leaf" style="left: 38.616vw; animation-duration: 18.3029s; animation-delay: -0.561941s;"></div></div>
+
+<header>
+  <h1>🌳 Древо семьи</h1>
+</header>
+
+<div class="toolbar">
+  <button id="expandAll">Раскрыть всё</button>
+  <button id="collapseAll">Свернуть всё</button>
+  <button id="toRoot">⬆️ К корню</button>
+  <button id="centerTree" title="Поставить дерево по центру">↔️ Центрировать</button>
+  <div class="zoom-group">
+    <button id="zoomOut" title="Уменьшить">−</button>
+    <div id="zoomLabel">100%</div>
+    <button id="zoomIn" title="Увеличить">＋</button>
+  </div>
+  <button id="resetData" class="danger" title="Вернуть исходные данные">↺ Сбросить</button>
+</div>
+
+<div id="wrap"><div id="stage" style="transform: scale(1);"><svg id="svg" width="300" height="134"><g id="treeRoot" transform="translate(0,0)"><g class="clickable" transform="translate(40,40)" data-fpath="0"><g class="node-inner"><rect width="220" height="54" class="node-rect"></rect><g class="chev" transform="translate(16, 27) "><path d="M-4,-5 L4,0 L-4,5 Z" fill="#4f7038"></path></g><text x="30" y="22" class="node-title">АбдульБассир<title>АбдульБассир</title></text><text x="30" y="40" class="node-meta">3 чел.</text><g transform="translate(202,14)"><g class="menu-btn-inner"><circle class="menu-bg" r="9" cx="0" cy="0"></circle><g class="gear"><circle cx="0" cy="0" r="2.2" fill="none" stroke="#7a6f5c" stroke-width="1.4"></circle><line x1="3.2" y1="0" x2="5.2" y2="0" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line><line x1="1.6000000000000005" y1="2.7712812921102037" x2="2.6000000000000005" y2="4.50333209967908" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line><line x1="-1.5999999999999994" y1="2.771281292110204" x2="-2.5999999999999988" y2="4.503332099679081" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line><line x1="-3.2" y1="3.9188697572715305e-16" x2="-5.2" y2="6.368163355566237e-16" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line><line x1="-1.6000000000000014" y1="-2.771281292110203" x2="-2.6000000000000023" y2="-4.5033320996790795" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line><line x1="1.5999999999999979" y1="-2.771281292110205" x2="2.5999999999999965" y2="-4.503332099679083" stroke="#7a6f5c" stroke-width="1.4" stroke-linecap="round"></line></g></g></g><g class="node-actions" transform="translate(154, -12)"><g class="act-btn" transform="translate(0,0)"><circle r="9" cx="0" cy="0"></circle><g><line x1="-5" y1="0" x2="5" y2="0" class="act-plus"></line><line x1="0" y1="-5" x2="0" y2="5" class="act-plus"></line></g></g><g class="act-btn" transform="translate(24,0)"><circle r="9" cx="0" cy="0"></circle><g><path d="M0,4 L0,-2" stroke="#4f7038" stroke-width="1.6" stroke-linecap="round" fill="none"></path><path d="M0,-1 C-5,-2 -5,-6 0,-4 Z" fill="#6b8e4e" stroke="#4f7038" stroke-width="0.8"></path><path d="M0,-1 C5,-2 5,-6 0,-4 Z" fill="#6b8e4e" stroke="#4f7038" stroke-width="0.8"></path><circle cx="0" cy="-5" r="1.2" fill="#8ab060"></circle></g></g><g class="act-btn del" transform="translate(48,0)"><circle r="9" cx="0" cy="0"></circle><g><line x1="-5" y1="-4" x2="5" y2="-4" class="act-trash"></line><path d="M-2,-4 L-2,-6 L2,-6 L2,-4" class="act-trash"></path><path d="M-4,-3 L-3.4,5 L3.4,5 L4,-3" class="act-trash"></path><line x1="-1.6" y1="-1" x2="-1.6" y2="3" class="act-trash"></line><line x1="1.6" y1="-1" x2="1.6" y2="3" class="act-trash"></line></g></g></g></g></g></g></svg></div></div>
+
+<script>
+/* ============================================================
+   РЕЖИМ ВСТРОЕННЫХ ДАННЫХ
+   ============================================================ */
+const EMBEDDED_MODE = true;
+
+/* ============================================================
+   ИСХОДНЫЕ ДАННЫЕ
+   ============================================================ */
+/*__DATA_START__*/
+const DATA = {
+  "families": [
+    {
+      "title": "АбдульБассир",
+      "persons": [
+        {
+          "name": "Абдрахим",
+          "_pid": "p1_oko09p"
+        },
+        {
+          "name": "АбдульМажит",
+          "_pid": "p2_s4sfsp"
+        },
+        {
+          "name": "АбдульВахит",
+          "_pid": "p2_ktk9c7"
+        }
+      ],
+      "children": [
+        {
+          "title": "Абдрахим",
+          "persons": [
+            {
+              "name": "Гималидин",
+              "_pid": "p3_yqd0nb"
+            },
+            {
+              "name": "Фатаххитдин",
+              "_pid": "p4_bkr47f"
+            },
+            {
+              "name": "Яранбай",
+              "_pid": "p3_te52da"
+            }
+          ],
+          "children": [
+            {
+              "title": "Гималидин",
+              "persons": [
+                {
+                  "name": "Рамазан",
+                  "_pid": "p4_btlmni"
+                },
+                {
+                  "name": "Сулейман",
+                  "_pid": "p5_qmk8p0"
+                },
+                {
+                  "name": "Низаметдин",
+                  "_pid": "p6_8k86j9"
+                }
+              ],
+              "children": [
+                {
+                  "title": "Рамазан",
+                  "persons": [
+                    {
+                      "name": "Рим",
+                      "_pid": "p7_b08iv3"
+                    },
+                    {
+                      "name": "Мир",
+                      "_pid": "p8_0rfh31"
+                    },
+                    {
+                      "name": "Венера",
+                      "_pid": "p9_cj1hxu"
+                    },
+                    {
+                      "name": "Руфина",
+                      "_pid": "p10_bgn0q6"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "title": "Рим",
+                      "persons": [
+                        {
+                          "name": "Айсыуак",
+                          "_pid": "p11_ruih31"
+                        },
+                        {
+                          "name": "Дим",
+                          "_pid": "p12_4wsje0"
+                        },
+                        {
+                          "name": "Замза",
+                          "_pid": "p13_pj9rcv"
+                        },
+                        {
+                          "name": "Альфия",
+                          "_pid": "p14_sh2uc2"
+                        },
+                        {
+                          "name": "Ниль",
+                          "_pid": "p15_8tbbx9"
+                        },
+                        {
+                          "name": "Альфира",
+                          "_pid": "p16_6zywjw"
+                        }
+                      ],
+                      "children": [
+                        {
+                          "title": "Айсыуак",
+                          "persons": [
+                            {
+                              "name": "Альбина",
+                              "_pid": "p17_h0jgb8"
+                            },
+                            {
+                              "name": "Гульназ",
+                              "_pid": "p23_4xoxwg"
+                            }
+                          ],
+                          "children": []
+                        },
+                        {
+                          "title": "Дим",
+                          "persons": [
+                            {
+                              "name": "Динар",
+                              "_pid": "p18_09f2xl"
+                            },
+                            {
+                              "name": "Фирюза",
+                              "_pid": "p24_q4d1pj"
+                            },
+                            {
+                              "name": "Филюза",
+                              "_pid": "p25_9wu39m"
+                            },
+                            {
+                              "name": "Рамазан",
+                              "_pid": "p26_bot47r"
+                            }
+                          ],
+                          "children": []
+                        },
+                        {
+                          "title": "Замза",
+                          "persons": [
+                            {
+                              "name": "Фидан",
+                              "_pid": "p19_tg00w2"
+                            },
+                            {
+                              "name": "Регина",
+                              "_pid": "p27_c6wuxu"
+                            }
+                          ],
+                          "children": []
+                        },
+                        {
+                          "title": "Альфия",
+                          "persons": [
+                            {
+                              "name": "Эльвира",
+                              "_pid": "p20_dc0nbz"
+                            },
+                            {
+                              "name": "Эльвина",
+                              "_pid": "p28_hnrh0g"
+                            },
+                            {
+                              "name": "Расуль",
+                              "_pid": "p29_dfcw5e"
+                            }
+                          ],
+                          "children": []
+                        },
+                        {
+                          "title": "Ниль",
+                          "persons": [
+                            {
+                              "name": "Наиль",
+                              "_pid": "p21_a0saav"
+                            },
+                            {
+                              "name": "Данил",
+                              "_pid": "p30_dqxhsg"
+                            },
+                            {
+                              "name": "Айлина",
+                              "_pid": "p32_zwf5mt"
+                            }
+                          ],
+                          "children": []
+                        },
+                        {
+                          "title": "Альфира",
+                          "persons": [
+                            {
+                              "name": "Равиль",
+                              "_pid": "p22_bl5mzm"
+                            },
+                            {
+                              "name": "Рамиль",
+                              "_pid": "p33_320gpd"
+                            },
+                            {
+                              "name": "Альфина",
+                              "_pid": "p34_gw6vqo"
+                            }
+                          ],
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+};
+/*__DATA_END__*/
+
+/* ============================================================
+   ХРАНИЛИЩЕ
+   ============================================================ */
+const LS_KEY = "familyTreeData_v2";
+const LS_OFFSET_KEY = "familyTreeTreeOffsetX_v1";
+
+let pidCounter = 0;
+function newPid() {
+  return "p" + (++pidCounter) + "_" + Math.random().toString(36).slice(2, 8);
+}
+function ensurePids(fams) {
+  fams.forEach(f => {
+    (f.persons || []).forEach(p => {
+      if (!p._pid) p._pid = newPid();
+    });
+    if (f.children) ensurePids(f.children);
+  });
+}
+
+function loadData() {
+  if (EMBEDDED_MODE) {
+    const d = JSON.parse(JSON.stringify(DATA));
+    ensurePids(d.families);
+    return d;
+  }
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) {
+      const d = JSON.parse(JSON.stringify(DATA));
+      ensurePids(d.families);
+      return d;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.families)) {
+      const d = JSON.parse(JSON.stringify(DATA));
+      ensurePids(d.families);
+      return d;
+    }
+    ensurePids(parsed.families);
+    return parsed;
+  } catch (e) {
+    const d = JSON.parse(JSON.stringify(DATA));
+    ensurePids(d.families);
+    return d;
+  }
+}
+function saveData() {
+  if (EMBEDDED_MODE) return;
+  try { localStorage.setItem(LS_KEY, JSON.stringify(currentData)); } catch (e) {}
+}
+
+let treeOffsetX = 0;
+function loadTreeOffset() {
+  if (EMBEDDED_MODE) return 0;
+  try {
+    const v = parseFloat(localStorage.getItem(LS_OFFSET_KEY));
+    return isFinite(v) ? v : 0;
+  } catch (e) { return 0; }
+}
+function saveTreeOffset() {
+  if (EMBEDDED_MODE) return;
+  try { localStorage.setItem(LS_OFFSET_KEY, String(treeOffsetX)); } catch (e) {}
+}
+treeOffsetX = loadTreeOffset();
+
+let currentData = loadData();
+ensurePids(currentData.families);
+
+/* ============================================================
+   БАЗА
+   ============================================================ */
+const svg = document.getElementById("svg");
+const treeRoot = document.getElementById("treeRoot");
+const wrap = document.getElementById("wrap");
+const stage = document.getElementById("stage");
+const NS = "http://www.w3.org/2000/svg";
+
+const NODE_W = 220;
+const NODE_H = 54;
+const PERSON_W = 210, PERSON_H = 26;
+const GAP_X = 28, GAP_Y = 90, PEOPLE_GAP = 6, PAD = 40;
+const MIN_ZOOM = 0.4, MAX_ZOOM = 2;
+let zoom = 1;
+
+const TITLE_X = 30;
+
+const measureCanvas = document.createElement("canvas");
+const measureCtx = measureCanvas.getContext("2d");
+
+function measureTextWidth(text, fontPx, bold) {
+  measureCtx.font = (bold ? "700 " : "400 ") + fontPx + "px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+  return measureCtx.measureText(text || "").width;
+}
+
+let prevRenderedIds = new Set();
+let pendingNewIds = new Set();
+let animateNextRender = false;
+let closingTimer = null;
+let openMenuKey = null;
+
+function countPeople(fam) {
+  let n = fam.persons ? fam.persons.length : 0;
+  (fam.children || []).forEach(c => n += countPeople(c));
+  return n;
+}
+
+const openState = new Set();
+const pathKey = p => p.join(".");
+const isOpen = p => openState.has(pathKey(p));
+
+function getFamilyByPath(path) {
+  if (!path.length) return null;
+  let arr = currentData.families;
+  let fam = null;
+  for (let i = 0; i < path.length; i++) {
+    fam = arr[path[i]];
+    if (!fam) return null;
+    if (i < path.length - 1) arr = fam.children || [];
+  }
+  return fam;
+}
+function getParentArrByPath(path) {
+  if (!path.length) return null;
+  if (path.length === 1) return currentData.families;
+  const parent = getFamilyByPath(path.slice(0, -1));
+  return parent ? (parent.children = parent.children || []) : null;
+}
+
+/* ============================================================
+   SCROLL-ФОКУС
+   ============================================================ */
+function focusFamily(pathStr) {
+  if (!pathStr) return;
+  const el = treeRoot.querySelector(`[data-fpath="${CSS.escape(pathStr)}"]`);
+  if (!el) return;
+  const wrapRect = wrap.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const elCenterX = elRect.left + elRect.width / 2;
+  const elCenterY = elRect.top + elRect.height / 2;
+  const targetX = wrap.scrollLeft + (elCenterX - wrapRect.left) - wrapRect.width / 2;
+  const targetY = wrap.scrollTop + (elCenterY - wrapRect.top) - wrapRect.height / 2;
+  wrap.scrollLeft = Math.max(0, targetX);
+  wrap.scrollTop = Math.max(0, targetY);
+}
+
+/* ============================================================
+   INLINE-РЕДАКТОР
+   ============================================================ */
+let activeEditor = null;
+
+function openInlineEditor({ x, y, width, height, value, onSave }) {
+  closeInlineEditor();
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "inline-edit";
+  input.value = value || "";
+  input.style.left = x + "px";
+  input.style.top = y + "px";
+  input.style.width = Math.max(width, 80) + "px";
+  input.style.height = height + "px";
+
+  stage.appendChild(input);
+  activeEditor = input;
+  input.focus();
+  input.select();
+
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    closeInlineEditor();
+    if (save && v !== value) onSave(v);
+  };
+
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    e.stopPropagation();
+  });
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("click", e => e.stopPropagation());
+  input.addEventListener("dblclick", e => e.stopPropagation());
+}
+
+function closeInlineEditor() {
+  if (activeEditor && activeEditor.parentNode) activeEditor.parentNode.removeChild(activeEditor);
+  activeEditor = null;
+}
+
+/* ============================================================
+   ИКОНКИ
+   ============================================================ */
+function makeChevron(open) {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "chev");
+  g.setAttribute("transform", `translate(16, ${NODE_H / 2}) ${open ? "rotate(90)" : ""}`);
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", "M-4,-5 L4,0 L-4,5 Z");
+  path.setAttribute("fill", "#4f7038");
+  g.appendChild(path);
+  return g;
+}
+
+function makeCross(size) {
+  const g = document.createElementNS(NS, "g");
+  const s = size / 2;
+  const l1 = document.createElementNS(NS, "line");
+  l1.setAttribute("x1", -s); l1.setAttribute("y1", -s);
+  l1.setAttribute("x2", s);  l1.setAttribute("y2", s);
+  l1.setAttribute("class", "act-cross");
+  g.appendChild(l1);
+  const l2 = document.createElementNS(NS, "line");
+  l2.setAttribute("x1", -s); l2.setAttribute("y1", s);
+  l2.setAttribute("x2", s);  l2.setAttribute("y2", -s);
+  l2.setAttribute("class", "act-cross");
+  g.appendChild(l2);
+  return g;
+}
+
+function makePlus(size) {
+  const g = document.createElementNS(NS, "g");
+  const s = size / 2;
+  const l1 = document.createElementNS(NS, "line");
+  l1.setAttribute("x1", -s); l1.setAttribute("y1", 0);
+  l1.setAttribute("x2", s);  l1.setAttribute("y2", 0);
+  l1.setAttribute("class", "act-plus");
+  g.appendChild(l1);
+  const l2 = document.createElementNS(NS, "line");
+  l2.setAttribute("x1", 0);  l2.setAttribute("y1", -s);
+  l2.setAttribute("x2", 0);  l2.setAttribute("y2", s);
+  l2.setAttribute("class", "act-plus");
+  g.appendChild(l2);
+  return g;
+}
+
+function makeSeed() {
+  const g = document.createElementNS(NS, "g");
+  const stem = document.createElementNS(NS, "path");
+  stem.setAttribute("d", "M0,4 L0,-2");
+  stem.setAttribute("stroke", "#4f7038");
+  stem.setAttribute("stroke-width", "1.6");
+  stem.setAttribute("stroke-linecap", "round");
+  stem.setAttribute("fill", "none");
+  g.appendChild(stem);
+  const leafL = document.createElementNS(NS, "path");
+  leafL.setAttribute("d", "M0,-1 C-5,-2 -5,-6 0,-4 Z");
+  leafL.setAttribute("fill", "#6b8e4e");
+  leafL.setAttribute("stroke", "#4f7038");
+  leafL.setAttribute("stroke-width", "0.8");
+  g.appendChild(leafL);
+  const leafR = document.createElementNS(NS, "path");
+  leafR.setAttribute("d", "M0,-1 C5,-2 5,-6 0,-4 Z");
+  leafR.setAttribute("fill", "#6b8e4e");
+  leafR.setAttribute("stroke", "#4f7038");
+  leafR.setAttribute("stroke-width", "0.8");
+  g.appendChild(leafR);
+  const bud = document.createElementNS(NS, "circle");
+  bud.setAttribute("cx", 0); bud.setAttribute("cy", -5);
+  bud.setAttribute("r", 1.2);
+  bud.setAttribute("fill", "#8ab060");
+  g.appendChild(bud);
+  return g;
+}
+
+function makeTrash() {
+  const g = document.createElementNS(NS, "g");
+  const lid = document.createElementNS(NS, "line");
+  lid.setAttribute("x1", -5); lid.setAttribute("y1", -4);
+  lid.setAttribute("x2", 5);  lid.setAttribute("y2", -4);
+  lid.setAttribute("class", "act-trash");
+  g.appendChild(lid);
+  const handle = document.createElementNS(NS, "path");
+  handle.setAttribute("d", "M-2,-4 L-2,-6 L2,-6 L2,-4");
+  handle.setAttribute("class", "act-trash");
+  g.appendChild(handle);
+  const body = document.createElementNS(NS, "path");
+  body.setAttribute("d", "M-4,-3 L-3.4,5 L3.4,5 L4,-3");
+  body.setAttribute("class", "act-trash");
+  g.appendChild(body);
+  const l1 = document.createElementNS(NS, "line");
+  l1.setAttribute("x1", -1.6); l1.setAttribute("y1", -1);
+  l1.setAttribute("x2", -1.6); l1.setAttribute("y2", 3);
+  l1.setAttribute("class", "act-trash");
+  g.appendChild(l1);
+  const l2 = document.createElementNS(NS, "line");
+  l2.setAttribute("x1", 1.6); l2.setAttribute("y1", -1);
+  l2.setAttribute("x2", 1.6); l2.setAttribute("y2", 3);
+  l2.setAttribute("class", "act-trash");
+  g.appendChild(l2);
+  return g;
+}
+
+function makeGear() {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "gear");
+  const c = document.createElementNS(NS, "circle");
+  c.setAttribute("cx", 0); c.setAttribute("cy", 0); c.setAttribute("r", 2.2);
+  c.setAttribute("fill", "none");
+  c.setAttribute("stroke", "#7a6f5c");
+  c.setAttribute("stroke-width", "1.4");
+  g.appendChild(c);
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    const x1 = Math.cos(a) * 3.2;
+    const y1 = Math.sin(a) * 3.2;
+    const x2 = Math.cos(a) * 5.2;
+    const y2 = Math.sin(a) * 5.2;
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", x1); l.setAttribute("y1", y1);
+    l.setAttribute("x2", x2); l.setAttribute("y2", y2);
+    l.setAttribute("stroke", "#7a6f5c");
+    l.setAttribute("stroke-width", "1.4");
+    l.setAttribute("stroke-linecap", "round");
+    g.appendChild(l);
+  }
+  return g;
+}
+
+function makeArrow(dir) {
+  const g = document.createElementNS(NS, "g");
+  const d = dir < 0
+    ? "M2,-4 L-2,0 L2,4"
+    : "M-2,-4 L2,0 L-2,4";
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", d);
+  p.setAttribute("fill", "none");
+  p.setAttribute("stroke", "#4f7038");
+  p.setAttribute("stroke-width", "1.8");
+  p.setAttribute("stroke-linecap", "round");
+  p.setAttribute("stroke-linejoin", "round");
+  p.setAttribute("pointer-events", "none");
+  g.appendChild(p);
+  return g;
+}
+
+/* ============================================================
+   УПРАВЛЕНИЕ МЕНЮ БЕЗ РЕНДЕРА
+   ============================================================ */
+function closeAllMenus() {
+  openMenuKey = null;
+  svg.querySelectorAll('.menu-btn-inner').forEach(el => el.classList.remove('active'));
+  svg.querySelectorAll('.node-actions').forEach(el => el.classList.remove('open'));
+}
+
+function toggleMenu(thisKey, menuInner, actions) {
+  if (openMenuKey === thisKey) {
+    closeAllMenus();
+    return;
+  }
+  closeAllMenus();
+  openMenuKey = thisKey;
+  menuInner.classList.add('active');
+  actions.classList.add('open');
+}
+
+/* ============================================================
+   ПЕРЕМЕЩЕНИЕ СЕМЕЙ (ЛЮБОГО УРОВНЯ)
+   ============================================================ */
+function moveFamily(path, dir) {
+  if (!path.length) return;
+  const parentArr = getParentArrByPath(path);
+  if (!parentArr) return;
+  const fromIdx = path[path.length - 1];
+  const toIdx = fromIdx + dir;
+  if (toIdx < 0 || toIdx >= parentArr.length) return;
+
+  const [fam] = parentArr.splice(fromIdx, 1);
+  parentArr.splice(toIdx, 0, fam);
+
+  const prefix = path.slice(0, -1);
+  const rebuild = new Set();
+  openState.forEach(k => {
+    if (!k) return;
+    const parts = k.split(".").map(Number);
+    let match = parts.length >= path.length;
+    if (match) {
+      for (let i = 0; i < prefix.length; i++) {
+        if (parts[i] !== prefix[i]) { match = false; break; }
+      }
+    }
+    if (!match) { rebuild.add(k); return; }
+    const idx = parts[path.length - 1];
+    if (idx === fromIdx) parts[path.length - 1] = toIdx;
+    else if (dir > 0 && idx > fromIdx && idx <= toIdx) parts[path.length - 1] -= 1;
+    else if (dir < 0 && idx >= toIdx && idx < fromIdx) parts[path.length - 1] += 1;
+    rebuild.add(parts.join("."));
+  });
+  openState.clear();
+  rebuild.forEach(k => openState.add(k));
+
+  closeAllMenus();
+  saveData();
+  render(false);
+  requestAnimationFrame(() => focusFamily(pathKey(path.slice(0, -1).concat(toIdx))));
+}
+
+/* drag & drop семей + пан всего дерева */
+function initDrag(g, path) {
+  const parentArr = getParentArrByPath(path);
+  if (!parentArr) return;
+  const hasSiblings = parentArr.length >= 2;
+  const isRoot = path.length === 1;
+
+  let startX = 0, startY = 0;
+  let dragging = false;
+  let mode = null;
+  let startTreeOffset = 0;
+
+  g.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    if (e.target.closest('.menu-btn-inner') || e.target.closest('.node-actions')) return;
+    if (e.target.classList.contains('node-title')) return;
+
+    startX = e.clientX;
+    startY = e.clientY;
+    startTreeOffset = treeOffsetX;
+    dragging = false;
+    mode = null;
+  });
+
+  g.addEventListener("mousemove", e => {
+    if (startX === 0 && startY === 0) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!dragging && Math.abs(dx) + Math.abs(dy) > 6) {
+      dragging = true;
+      if (isRoot && !hasSiblings) {
+        mode = "pan";
+        document.body.classList.add("tree-panning");
+      } else {
+        mode = "reorder";
+        g.classList.add("dragging");
+      }
+      closeAllMenus();
+    }
+    if (!dragging) return;
+
+    if (mode === "reorder") {
+      const baseTransform = g.getAttribute("data-base-transform") || g.getAttribute("transform") || "";
+      if (!g.getAttribute("data-base-transform")) {
+        g.setAttribute("data-base-transform", baseTransform);
+      }
+      const m = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(baseTransform);
+      const bx = m ? parseFloat(m[1]) : 0;
+      const by = m ? parseFloat(m[2]) : 0;
+      g.setAttribute("transform", `translate(${bx + dx / zoom},${by})`);
+    } else if (mode === "pan") {
+      treeOffsetX = startTreeOffset + dx / zoom;
+      applyTreeOffset();
+    }
+  });
+
+  g.addEventListener("mouseup", e => {
+    if (!dragging) {
+      startX = 0; startY = 0;
+      return;
+    }
+    const wasMode = mode;
+    dragging = false;
+    document.body.classList.remove("tree-panning");
+
+    if (wasMode === "pan") {
+      saveTreeOffset();
+      render(false);
+      requestAnimationFrame(() => focusFamily(pathKey(path)));
+      startX = 0; startY = 0;
+      return;
+    }
+
+    const dx = (e.clientX - startX) / zoom;
+    const baseTransform = g.getAttribute("data-base-transform") || "";
+    g.removeAttribute("data-base-transform");
+    g.classList.remove("dragging");
+    if (baseTransform) g.setAttribute("transform", baseTransform);
+
+    const myRect = g.getBoundingClientRect();
+    const myCenterX = myRect.left + myRect.width / 2;
+
+    const prefix = path.slice(0, -1);
+    const myDepth = path.length;
+    const fromIdx = path[myDepth - 1];
+
+    let targetIdx = null;
+    let bestDist = Infinity;
+
+    treeRoot.querySelectorAll('[data-fpath]').forEach(el => {
+      const fp = el.dataset.fpath;
+      if (fp === pathKey(path)) return;
+      const parts = fp.split(".").map(Number);
+      if (parts.length !== myDepth) return;
+      let sameParent = true;
+      for (let i = 0; i < prefix.length; i++) {
+        if (parts[i] !== prefix[i]) { sameParent = false; break; }
+      }
+      if (!sameParent) return;
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const dist = Math.abs(cx - myCenterX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        targetIdx = parts[myDepth - 1];
+      }
+    });
+
+    if (Math.abs(dx) < NODE_W * zoom * 0.25 || targetIdx === null || targetIdx === fromIdx) {
+      render(false);
+      requestAnimationFrame(() => focusFamily(pathKey(path)));
+      startX = 0; startY = 0;
+      return;
+    }
+
+    const dir = targetIdx > fromIdx ? 1 : -1;
+    let cur = fromIdx;
+    const steps = Math.abs(targetIdx - fromIdx);
+    for (let i = 0; i < steps; i++) {
+      const newPath = prefix.concat(cur);
+      moveFamily(newPath, dir);
+      cur += dir;
+    }
+
+    startX = 0; startY = 0;
+  });
+
+  g.addEventListener("mouseleave", () => {
+    if (dragging) {
+      if (mode === "reorder") {
+        const baseTransform = g.getAttribute("data-base-transform") || "";
+        g.removeAttribute("data-base-transform");
+        g.classList.remove("dragging");
+        if (baseTransform) g.setAttribute("transform", baseTransform);
+      } else if (mode === "pan") {
+        treeOffsetX = startTreeOffset;
+        applyTreeOffset();
+        saveTreeOffset();
+      }
+      document.body.classList.remove("tree-panning");
+    }
+    dragging = false;
+    mode = null;
+    startX = 0; startY = 0;
+  });
+}
+
+/* ============================================================
+   ПРИМЕНЕНИЕ ГЛОБАЛЬНОГО СМЕЩЕНИЯ
+   ============================================================ */
+function applyTreeOffset() {
+  // двигаем всю группу дерева — и корни, и детей, и линии
+  treeRoot.setAttribute("transform", `translate(${treeOffsetX},0)`);
+}
+
+/* ============================================================
+   LAYOUT + РЕНДЕР
+   ============================================================ */
+function layoutFamily(fam, path) {
+  const open = isOpen(path);
+  const kids = fam.children || [];
+  const peopleCount = open ? (fam.persons || []).length : 0;
+  const peopleHeight = peopleCount ? peopleCount * (PERSON_H + PEOPLE_GAP) + 10 : 0;
+
+  const thisKey = pathKey(path);
+
+  let childBlocks = [];
+  let childrenWidth = 0, childrenHeight = 0;
+  if (open && kids.length) {
+    childBlocks = kids.map((k, i) => layoutFamily(k, path.concat(i)));
+    childrenWidth = childBlocks.reduce((s, b) => s + b.width, 0) + GAP_X * (childBlocks.length - 1);
+    childrenHeight = Math.max(...childBlocks.map(b => b.height));
+  }
+
+  const width = Math.max(NODE_W, childrenWidth);
+  const peopleY = NODE_H + (peopleCount ? 12 : 0);
+  const childrenY = peopleY + peopleHeight + (childBlocks.length ? GAP_Y * 0.6 : 0);
+  const height = childrenY + childrenHeight + (childBlocks.length ? GAP_Y * 0.4 : 0);
+
+  function draw(offsetX, offsetY) {
+    const cx = offsetX + width / 2;
+    const nodeX = cx - NODE_W / 2;
+
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "clickable");
+    g.setAttribute("transform", `translate(${nodeX},${offsetY})`);
+    g.dataset.fpath = thisKey;
+
+    g.addEventListener("click", () => {
+      toggle(path);
+      requestAnimationFrame(() => focusFamily(thisKey));
+    });
+
+    const nodeInner = document.createElementNS(NS, "g");
+    nodeInner.setAttribute("class", "node-inner");
+    if (pendingNewIds.has("F:" + thisKey)) {
+      nodeInner.classList.add("anim-enter");
+    }
+
+    const rect = document.createElementNS(NS, "rect");
+    rect.setAttribute("width", NODE_W);
+    rect.setAttribute("height", NODE_H);
+    rect.setAttribute("class", "node-rect" + (open ? " open" : "") + (path.length === 0 ? " root" : ""));
+    nodeInner.appendChild(rect);
+
+    nodeInner.appendChild(makeChevron(open));
+
+    const title = document.createElementNS(NS, "text");
+    title.setAttribute("x", TITLE_X); title.setAttribute("y", 22);
+    title.setAttribute("class", "node-title");
+    title.textContent = cutText(fam.title, NODE_W - 40, 12.5);
+    const tip = document.createElementNS(NS, "title");
+    tip.textContent = fam.title;
+    title.appendChild(tip);
+    title.addEventListener("dblclick", e => {
+      e.stopPropagation();
+      const rectBox = title.getBoundingClientRect();
+      const stageBox = stage.getBoundingClientRect();
+      const x = (rectBox.left - stageBox.left) / zoom;
+      const y = (rectBox.top - stageBox.top) / zoom;
+      openInlineEditor({
+        x, y, width: Math.min(rectBox.width / zoom + 20, NODE_W - 32), height: 20,
+        value: fam.title,
+        onSave: v => { fam.title = v; saveData(); render(false); requestAnimationFrame(() => focusFamily(thisKey)); }
+      });
+    });
+    title.addEventListener("click", e => e.stopPropagation());
+    nodeInner.appendChild(title);
+
+    const meta = document.createElementNS(NS, "text");
+    meta.setAttribute("x", TITLE_X); meta.setAttribute("y", 40);
+    meta.setAttribute("class", "node-meta");
+    meta.textContent = (fam.persons ? fam.persons.length : 0) + " чел.";
+    nodeInner.appendChild(meta);
+
+    const menuBtn = document.createElementNS(NS, "g");
+    menuBtn.setAttribute("transform", `translate(${NODE_W - 18},14)`);
+    const menuInner = document.createElementNS(NS, "g");
+    menuInner.setAttribute("class", "menu-btn-inner" + (openMenuKey === thisKey ? " active" : ""));
+    const mc = document.createElementNS(NS, "circle");
+    mc.setAttribute("class", "menu-bg");
+    mc.setAttribute("r", 9); mc.setAttribute("cx", 0); mc.setAttribute("cy", 0);
+    menuInner.appendChild(mc);
+    menuInner.appendChild(makeGear());
+    menuInner.addEventListener("click", e => {
+      e.stopPropagation();
+      toggleMenu(thisKey, menuInner, actions);
+    });
+    menuInner.addEventListener("dblclick", e => e.stopPropagation());
+    menuBtn.appendChild(menuInner);
+    nodeInner.appendChild(menuBtn);
+
+    const actions = document.createElementNS(NS, "g");
+    actions.setAttribute("class", "node-actions" + (openMenuKey === thisKey ? " open" : ""));
+    actions.setAttribute("transform", `translate(${NODE_W - 18 - 48}, -12)`);
+
+    const mkActBtn = (cx0, cy0, iconFn, cls, onClick) => {
+      const bg = document.createElementNS(NS, "g");
+      bg.setAttribute("class", "act-btn" + (cls ? " " + cls : ""));
+      bg.setAttribute("transform", `translate(${cx0},${cy0})`);
+      const c = document.createElementNS(NS, "circle");
+      c.setAttribute("r", 9); c.setAttribute("cx", 0); c.setAttribute("cy", 0);
+      bg.appendChild(c);
+      bg.appendChild(iconFn());
+      bg.addEventListener("click", e => {
+        e.stopPropagation();
+        closeAllMenus();
+        onClick();
+      });
+      bg.addEventListener("dblclick", e => e.stopPropagation());
+      return bg;
+    };
+
+    actions.appendChild(mkActBtn(0, 0, () => makePlus(10), "", () => {
+      fam.persons = fam.persons || [];
+      fam.persons.push({ name: "Новый человек", _pid: newPid() });
+      openState.add(thisKey);
+      saveData(); render(true);
+      requestAnimationFrame(() => focusFamily(thisKey));
+    }));
+
+    actions.appendChild(mkActBtn(24, 0, () => makeSeed(), "", () => {
+      fam.children = fam.children || [];
+      fam.children.push({ title: "Новая семья", persons: [{ name: "Новый человек", _pid: newPid() }], children: [] });
+      openState.add(thisKey);
+      openState.add(pathKey(path.concat(fam.children.length - 1)));
+      saveData(); render(true);
+      requestAnimationFrame(() => focusFamily(thisKey));
+    }));
+
+    actions.appendChild(mkActBtn(48, 0, () => makeTrash(), "del", () => {
+      if (path.length === 0 && currentData.families.length <= 1) {
+        alert("Нельзя удалить единственную корневую семью."); return;
+      }
+      if (!confirm("Удалить семью «" + fam.title + "» со всеми ветками?")) return;
+      const focusAfter = path.length > 0 ? path.slice(0, -1) : null;
+      const arr = getParentArrByPath(path);
+      if (!arr) return;
+      arr.splice(path[path.length - 1], 1);
+      openState.clear();
+      closeAllMenus();
+      saveData(); render(false);
+      if (focusAfter) requestAnimationFrame(() => focusFamily(pathKey(focusAfter)));
+    }));
+
+    const parentArr = getParentArrByPath(path);
+    if (parentArr && parentArr.length > 1) {
+      const idx = path[path.length - 1];
+      actions.appendChild(mkActBtn(24, 26, () => makeArrow(-1), "", () => {
+        if (idx > 0) moveFamily(path, -1);
+      }));
+      actions.appendChild(mkActBtn(48, 26, () => makeArrow(+1), "", () => {
+        if (idx < parentArr.length - 1) moveFamily(path, +1);
+      }));
+    }
+
+    nodeInner.appendChild(actions);
+    g.appendChild(nodeInner);
+    treeRoot.appendChild(g);
+
+    initDrag(g, path);
+
+    if (open && peopleCount) {
+      let py = offsetY + peopleY;
+      const px = cx - PERSON_W / 2;
+
+      const line = document.createElementNS(NS, "path");
+      line.setAttribute("d", `M${cx},${offsetY + NODE_H} L${cx},${py}`);
+      line.setAttribute("class", "link");
+      treeRoot.appendChild(line);
+
+      (fam.persons || []).forEach((p, pi) => {
+        const pg = document.createElementNS(NS, "g");
+        pg.setAttribute("class", "person-group");
+        pg.setAttribute("transform", `translate(${px},${py})`);
+        pg.dataset.anim = "person";
+        pg.dataset.path = thisKey;
+        pg.dataset.pid = p._pid || "";
+
+        const inner = document.createElementNS(NS, "g");
+        inner.setAttribute("class", "person-inner");
+        inner.dataset.pid = p._pid || "";
+
+        if (pendingNewIds.has(p._pid)) inner.classList.add("anim-enter");
+
+        const pr = document.createElementNS(NS, "rect");
+        pr.setAttribute("width", PERSON_W);
+        pr.setAttribute("height", PERSON_H);
+        pr.setAttribute("class", "person-rect");
+        inner.appendChild(pr);
+
+        const pn = document.createElementNS(NS, "text");
+        pn.setAttribute("x", 10); pn.setAttribute("y", 16);
+        pn.setAttribute("class", "person-name");
+        pn.textContent = cutText(p.name, PERSON_W - 40, 10.5);
+        pn.addEventListener("dblclick", e => {
+          e.stopPropagation();
+          const rectBox = pn.getBoundingClientRect();
+          const stageBox = stage.getBoundingClientRect();
+          const x = (rectBox.left - stageBox.left) / zoom;
+          const y = (rectBox.top - stageBox.top) / zoom;
+          openInlineEditor({
+            x, y, width: Math.min(rectBox.width / zoom + 20, PERSON_W - 40), height: 20,
+            value: p.name,
+            onSave: v => { p.name = v; saveData(); render(false); requestAnimationFrame(() => focusFamily(thisKey)); }
+          });
+        });
+        pn.addEventListener("click", e => e.stopPropagation());
+        inner.appendChild(pn);
+
+        const pa = document.createElementNS(NS, "g");
+        pa.setAttribute("transform", `translate(${PERSON_W - 14},${PERSON_H / 2})`);
+        const paInner = document.createElementNS(NS, "g");
+        paInner.setAttribute("class", "person-actions-inner");
+        const pac = document.createElementNS(NS, "circle");
+        pac.setAttribute("r", 7); pac.setAttribute("cx", 0); pac.setAttribute("cy", 0);
+        pac.setAttribute("class", "cross-btn");
+        paInner.appendChild(pac);
+        paInner.appendChild(makeCross(7));
+        paInner.addEventListener("click", e => {
+          e.stopPropagation();
+          if (fam.persons.length <= 1) {
+            if (!confirm("Это последний человек в семье. Удалить его?")) return;
+          } else {
+            if (!confirm("Удалить «" + p.name + "»?")) return;
+          }
+          fam.persons.splice(pi, 1);
+          saveData(); render(false);
+          requestAnimationFrame(() => focusFamily(thisKey));
+        });
+        paInner.addEventListener("dblclick", e => e.stopPropagation());
+        pa.appendChild(paInner);
+        inner.appendChild(pa);
+
+        pg.appendChild(inner);
+        treeRoot.appendChild(pg);
+        py += PERSON_H + PEOPLE_GAP;
+      });
+    }
+
+    if (open && childBlocks.length) {
+      const totalChildW = childBlocks.reduce((s, b) => s + b.width, 0) + GAP_X * (childBlocks.length - 1);
+      let childX = offsetX + (width - totalChildW) / 2;
+      const childY = offsetY + childrenY;
+      const firstCx = childX + childBlocks[0].width / 2;
+      const lastBlock = childBlocks[childBlocks.length - 1];
+      const lastCx = childX + totalChildW - lastBlock.width / 2;
+      const busY = offsetY + childrenY - GAP_Y * 0.3;
+
+      const peopleBlockH = peopleCount
+        ? peopleCount * PERSON_H + (peopleCount - 1) * PEOPLE_GAP
+        : 0;
+      const peopleBottom = offsetY + NODE_H + (peopleCount ? 12 + peopleBlockH : 0);
+
+      const stem = document.createElementNS(NS, "path");
+      stem.setAttribute("d", `M${cx},${peopleBottom} L${cx},${busY}`);
+      stem.setAttribute("class", "link");
+      treeRoot.appendChild(stem);
+
+      const bus = document.createElementNS(NS, "path");
+      bus.setAttribute("d", `M${firstCx},${busY} L${lastCx},${busY}`);
+      bus.setAttribute("class", "link");
+      treeRoot.appendChild(bus);
+
+      childBlocks.forEach(b => {
+        const bcx = childX + b.width / 2;
+        const drop = document.createElementNS(NS, "path");
+        drop.setAttribute("d", `M${bcx},${busY} L${bcx},${childY}`);
+        drop.setAttribute("class", "link");
+        treeRoot.appendChild(drop);
+
+        b.draw(childX, childY);
+        childX += b.width + GAP_X;
+      });
+    }
+  }
+
+  return { width, height, draw };
+}
+
+function cutText(str, maxPx, fontPx) {
+  if (!str) return "";
+  const w = measureTextWidth(str, fontPx, false);
+  if (w <= maxPx) return str;
+  let lo = 0, hi = str.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const t = str.slice(0, mid) + "…";
+    if (measureTextWidth(t, fontPx, false) <= maxPx) lo = mid;
+    else hi = mid - 1;
+  }
+  return str.slice(0, Math.max(1, lo)) + "…";
+}
+
+function applyEnterAnimations() {
+  if (!pendingNewIds.size) return;
+  const inners = treeRoot.querySelectorAll('.node-inner.anim-enter, .person-inner.anim-enter');
+  if (!inners.length) { pendingNewIds.clear(); return; }
+
+  inners.forEach((el, i) => {
+    el.style.transitionDelay = Math.min(i * 16, 140) + "ms";
+  });
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      inners.forEach(el => {
+        el.classList.remove("anim-enter");
+        el.style.transitionDelay = "";
+      });
+      pendingNewIds.clear();
+    });
+  });
+}
+
+function collectCurrentIds() {
+  const set = new Set();
+  treeRoot.querySelectorAll('[data-anim="person"]').forEach(el => {
+    if (el.dataset.pid) set.add(el.dataset.pid);
+  });
+  treeRoot.querySelectorAll('[data-fpath]').forEach(el => {
+    set.add("F:" + el.dataset.fpath);
+  });
+  return set;
+}
+
+function render(animate) {
+  closeInlineEditor();
+  closeAllMenus();
+  prevRenderedIds = collectCurrentIds();
+  treeRoot.innerHTML = "";
+  animateNextRender = !!animate;
+
+  pendingNewIds = new Set();
+  if (animateNextRender) {
+    (function walk(fams, base) {
+      fams.forEach((f, i) => {
+        const p = base.concat(i);
+        const fId = "F:" + pathKey(p);
+        if (!prevRenderedIds.has(fId)) pendingNewIds.add(fId);
+        (f.persons || []).forEach(pp => {
+          if (pp._pid && !prevRenderedIds.has(pp._pid)) pendingNewIds.add(pp._pid);
+        });
+        if (f.children) walk(f.children, p);
+      });
+    })(currentData.families, []);
+  }
+
+  if (!currentData.families || !currentData.families.length) {
+    svg.setAttribute("width", 400);
+    svg.setAttribute("height", 200);
+    applyZoom();
+    return;
+  }
+  const rootBlocks = currentData.families.map((f, i) => layoutFamily(f, [i]));
+  const totalW = rootBlocks.reduce((s, b) => s + b.width, 0) + GAP_X * (rootBlocks.length - 1) + PAD * 2;
+  const maxH = Math.max(...rootBlocks.map(b => b.height)) + PAD * 2;
+
+  const extraRight = Math.max(0, treeOffsetX);
+  const extraLeft = Math.max(0, -treeOffsetX);
+
+  svg.setAttribute("width", totalW + extraLeft + extraRight);
+  svg.setAttribute("height", maxH);
+
+  let x = PAD + extraLeft;
+  rootBlocks.forEach(b => { b.draw(x, PAD); x += b.width + GAP_X; });
+
+  applyTreeOffset();
+
+  applyZoom();
+  applyEnterAnimations();
+  animateNextRender = false;
+}
+
+function markClosingAndRender(closingPathKey, focusKey) {
+  const groups = treeRoot.querySelectorAll('[data-anim="person"]');
+  const affected = [];
+  groups.forEach(el => {
+    const p = el.dataset.path || "";
+    if (p === closingPathKey || p.startsWith(closingPathKey + ".")) {
+      affected.push(el);
+    }
+  });
+
+  const nodes = treeRoot.querySelectorAll('[data-fpath]');
+  const affectedNodes = [];
+  nodes.forEach(el => {
+    const p = el.dataset.fpath || "";
+    if (p === closingPathKey || p.startsWith(closingPathKey + ".")) {
+      if (p !== closingPathKey) affectedNodes.push(el);
+    }
+  });
+
+  if (!affected.length && !affectedNodes.length) {
+    render(false);
+    if (focusKey) requestAnimationFrame(() => focusFamily(focusKey));
+    return;
+  }
+
+  affected.forEach(g => {
+    const inner = g.querySelector('.person-inner');
+    if (inner) { inner.classList.remove("anim-enter"); inner.classList.add("anim-closing"); }
+  });
+  affectedNodes.forEach(g => {
+    const inner = g.querySelector('.node-inner');
+    if (inner) { inner.classList.remove("anim-enter"); inner.classList.add("anim-closing"); }
+  });
+
+  clearTimeout(closingTimer);
+  closingTimer = setTimeout(() => {
+    render(false);
+    if (focusKey) requestAnimationFrame(() => focusFamily(focusKey));
+  }, 180);
+}
+
+function toggle(path) {
+  const k = pathKey(path);
+  closeAllMenus();
+  const wasOpen = openState.has(k);
+  if (wasOpen) {
+    openState.delete(k);
+    markClosingAndRender(k, k);
+  } else {
+    openState.add(k);
+    render(true);
+  }
+}
+
+function collectPaths(fams, base) {
+  let out = [];
+  fams.forEach((f, i) => {
+    const p = base.concat(i);
+    out.push(p);
+    if (f.children) out = out.concat(collectPaths(f.children, p));
+  });
+  return out;
+}
+
+/* ---------- зум ---------- */
+function applyZoom() {
+  stage.style.transform = `scale(${zoom})`;
+  document.getElementById("zoomLabel").textContent = Math.round(zoom * 100) + "%";
+}
+function clampZoom(z) { return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)); }
+
+document.getElementById("zoomIn").addEventListener("click", () => { zoom = clampZoom(zoom + 0.1); applyZoom(); });
+document.getElementById("zoomOut").addEventListener("click", () => { zoom = clampZoom(zoom - 0.1); applyZoom(); });
+
+/* ---------- кнопки ---------- */
+document.getElementById("expandAll").addEventListener("click", () => {
+  openState.clear();
+  closeAllMenus();
+  collectPaths(currentData.families, []).forEach(p => openState.add(pathKey(p)));
+  render(true);
+  requestAnimationFrame(() => focusFamily(pathKey([0])));
+});
+
+document.getElementById("collapseAll").addEventListener("click", () => {
+  closeAllMenus();
+  if (openState.size === 0) { render(false); return; }
+
+  const inners = treeRoot.querySelectorAll('.node-inner, .person-inner');
+  inners.forEach(inner => {
+    inner.classList.remove("anim-enter");
+    inner.classList.add("anim-closing");
+  });
+
+  clearTimeout(closingTimer);
+  closingTimer = setTimeout(() => {
+    openState.clear();
+    render(false);
+    requestAnimationFrame(() => focusFamily(pathKey([0])));
+  }, 180);
+});
+
+document.getElementById("toRoot").addEventListener("click", () => {
+  wrap.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+/* центрирование дерева по горизонтали */
+document.getElementById("centerTree").addEventListener("click", () => {
+  const rootEls = Array.from(treeRoot.querySelectorAll('[data-fpath]')).filter(el => el.dataset.fpath.indexOf(".") === -1);
+  if (!rootEls.length) return;
+
+  // реальные X корневых нод с учётом текущего treeOffsetX
+  let minX = Infinity, maxX = -Infinity;
+  rootEls.forEach(el => {
+    const m = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(el.getAttribute("transform") || "");
+    if (!m) return;
+    const x = parseFloat(m[1]);
+    if (x < minX) minX = x;
+    if (x + NODE_W > maxX) maxX = x + NODE_W;
+  });
+  if (!isFinite(minX)) return;
+
+  const contentW = maxX - minX;
+  const visibleW = wrap.clientWidth / zoom;
+  const targetLeft = Math.max(0, (visibleW - contentW) / 2);
+  // сдвиг = целевая левая граница минус текущая левая граница (minX)
+  treeOffsetX += targetLeft - minX;
+  saveTreeOffset();
+  render(false);
+  requestAnimationFrame(() => focusFamily(pathKey([0])));
+});
+
+document.getElementById("resetData").addEventListener("click", () => {
+  if (!confirm("Вернуть исходные данные? Все ваши изменения будут потеряны.")) return;
+  const d = JSON.parse(JSON.stringify(DATA));
+  ensurePids(d.families);
+  currentData = d;
+  openState.clear();
+  treeOffsetX = 0;
+  saveTreeOffset();
+  closeAllMenus();
+  saveData();
+  render(true);
+  requestAnimationFrame(() => focusFamily(pathKey([0])));
+});
+
+
+/* ---------- клик вне меню — закрываем без рендера ---------- */
+document.addEventListener("mousedown", e => {
+  if (activeEditor && !activeEditor.contains(e.target)) {
+    activeEditor.blur();
+  }
+  if (openMenuKey && !e.target.closest(".menu-btn-inner") && !e.target.closest(".node-actions")) {
+    closeAllMenus();
+  }
+});
+
+/* ---------- листики ---------- */
+(function makeLeaves() {
+  const box = document.getElementById("leaves");
+  for (let i = 0; i < 16; i++) {
+    const l = document.createElement("div");
+    l.className = "leaf";
+    l.style.left = Math.random() * 100 + "vw";
+    l.style.animationDuration = (12 + Math.random() * 18) + "s";
+    l.style.animationDelay = (-Math.random() * 20) + "s";
+    box.appendChild(l);
+  }
+})();
+
+/* первый рендер — с анимацией */
+render(true);
+requestAnimationFrame(() => focusFamily(pathKey([0])));
+</script>
+
+
+</body></html>
